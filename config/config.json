@@ -1,0 +1,31 @@
+{
+  "development": {
+    "username": "root",
+    "password": "Sure@178",
+    "database": "farmer_market",
+    "host": "127.0.0.1",
+    "port": 3306,
+    "dialect": "mysql",
+    "logging": true,
+    "define": {
+      "timestamps": true,
+      "underscored": true
+    }
+  },
+  "test": {
+    "username": "root",
+    "password": "Sure@178",
+    "database": "farmer_market_test",
+    "host": "127.0.0.1",
+    "dialect": "mysql",
+    "logging": false
+  },
+  "production": {
+    "username": "root",
+    "password": "Sure@178",
+    "database": "farmer_market_prod",
+    "host": "127.0.0.1",
+    "dialect": "mysql",
+    "logging": false
+  }
+}

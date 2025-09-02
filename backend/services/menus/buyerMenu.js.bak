@@ -1,0 +1,169 @@
+  /**
+   * Handle delivery confirmation
+   */
+  async handleConfirmDelivery(session, input) {
+    // TODO: Fetch buyer's pending orders from database
+    const pendingOrders = []; // Replace with actual database query
+    
+    if (pendingOrders.length === 0) {
+      session.data.state = this.states.MAIN;
+      return 'END You have no pending deliveries.';
+    }
+    
+    if (input.length === 0) {
+      // Show list of pending orders
+      let response = 'CON Select order to confirm delivery:\n\n';
+      pendingOrders.forEach((order, index) => {
+        response += `${index + 1}. ${order.crop} - ${order.quantity}kg - ${order.farmerPhone}\n`;
+      });
+      response += '\n0. Back to main menu';
+      return response;
+    }
+    
+    const selection = parseInt(input[0]);
+    if (isNaN(selection) || selection < 0 || selection > pendingOrders.length) {
+      return 'CON Invalid selection. Please try again.';
+    }
+    
+    if (selection === 0) {
+      session.data.state = this.states.MAIN;
+      return this.showMainMenu();
+    }
+    
+    try {
+      const order = pendingOrders[selection - 1];
+      
+      // TODO: Update order status in database
+      // await Order.updateOne({ _id: order._id }, { status: 'delivered', deliveredAt: new Date() });
+      
+      // Send delivery confirmation SMS
+      await smsService.sendDeliveryUpdate(
+        order.farmerPhone, 
+        order.orderId, 
+        'delivered', 
+        'farmer',
+        order.language || 'en'
+      );
+      
+      // Send payment confirmation to farmer
+      await smsService.sendPaymentConfirmation(
+        order.farmerPhone,
+        order.totalPrice,
+        order.orderId,
+        'farmer',
+        order.language || 'en'
+      );
+      
+      // Send delivery confirmation to buyer
+      await smsService.sendDeliveryUpdate(
+        order.buyerPhone,
+        order.orderId,
+        'delivered',
+        'buyer',
+        order.language || 'en'
+      );
+      
+      logger.info(`Delivery confirmed for order ${order.orderId}`);
+      
+    } catch (error) {
+      logger.error('Error confirming delivery:', error);
+      return 'END An error occurred while confirming delivery. Please try again.';
+    } finally {
+      session.data.state = this.states.MAIN;
+    }
+    
+    return 'END Delivery confirmed! Payment has been released to the farmer. Thank you!';
+  }
+
+  /**
+   * Handle viewing orders
+   */
+  async handleViewOrders(session, input) {
+    // Fetch buyer's orders from database
+    const orders = await Order.find({ buyerPhone: session.phoneNumber });
+    
+    if (orders.length === 0) {
+      session.data.state = this.states.MAIN;
+      return 'END You have no orders yet.';
+    }
+    
+    if (input.length === 0) {
+      // Show list of orders
+      let response = 'CON Your Orders\n\n';
+      orders.forEach((order, index) => {
+        response += `${index + 1}. ${order.crop} - ${order.quantity}kg - ${order.status}\n`;
+      });
+      response += '\n0. Back to main menu';
+      return response;
+    }
+    
+    const selection = parseInt(input[0]);
+                  `Quantity: ${order.quantity}kg\n` +
+                  `Price: ${this.formatPrice(order.price)}\n` +
+                  `Total: ${this.formatPrice(order.totalPrice)}\n` +
+                  `Status: ${order.status}\n` +
+                  `Date: ${order.orderDate}\n` +
+                  `Farmer: ${order.farmerPhone}\n\n`;
+    
+    if (order.status === 'shipped') {
+      response += '1. Confirm Delivery\n';
+    }
+    response += '0. Back to orders';
+    
+    return response;
+  }
+
+  /**
+   * Handle order confirmation
+   */
+  async handleConfirmOrder(session, input) {
+    if (input.length === 0) {
+      return 'CON Invalid selection.\n\n1. Confirm\n2. Cancel';
+    }
+    
+    const selection = input[0];
+    
+    if (selection === '1') {
+      // Create order object
+      const order = {
+        ...session.data.orderDetails,
+        buyerPhone: session.phoneNumber,
+        status: 'pending',
+        orderDate: new Date().toISOString(),
+        orderId: `ORD-${Date.now()}`,
+        language: session.data.language || 'en' // Default to English
+      };
+      
+      try {
+        // Save order to database
+        await Order.create(order);
+        
+        // Send SMS notifications
+        await smsService.sendOrderConfirmation({
+          orderId: order.orderId,
+          crop: order.crop,
+          quantity: order.orderQuantity,
+          farmerPhone: order.farmerPhone,
+          buyerPhone: session.phoneNumber
+        }, order.language);
+        
+        logger.info(`Order ${order.orderId} placed successfully`);
+        
+      } catch (error) {
+        logger.error('Error processing order:', error);
+        this.cleanupSession(session);
+        return 'END An error occurred while processing your order. Please try again later.';
+      }
+      
+      // Clear session data
+      this.cleanupSession(session);
+      
+      return `END Order placed successfully!\n\n` +
+             `Order ID: ${order.orderId}\n` +
+             `Amount: ${this.formatPrice(order.totalPrice)}\n\n` +
+             `The farmer will contact you soon.`;
+    }
+  }
+}
+
+module.exports = new BuyerMenu();
